@@ -21,6 +21,13 @@ label{display:block;font-size:12px;color:var(--dim);margin:6px 0 2px}
 .row{display:flex;gap:6px;margin-bottom:7px}.row>*{flex:1}
 .dim{color:var(--dim)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#rmenu{position:fixed;z-index:50;min-width:210px;background:#1d2126;border:1px solid var(--line);border-radius:9px;padding:5px;box-shadow:0 8px 28px #0009;display:none;font-size:14px}
+#rmenu.open{display:block}
+#rmenu .it{display:flex;justify-content:space-between;gap:14px;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+#rmenu .it:hover{background:#2a3038}#rmenu .it.off{opacity:.45;pointer-events:none}
+#rmenu .hd{padding:6px 10px 3px;color:var(--dim);font-size:12px;letter-spacing:.04em}
+#rmenu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+#rmenu .ck{color:var(--acc)}
 </style>
 </head>
 <body>
@@ -580,7 +587,7 @@ const tpls = []; let tplUid = 0, showTpl = true, lay = 'photo';
 const GUIDE_Y = 120;  // max head height: no head goes above this (512 x 512). Shrink to line uses it too. (Was 93.)
 const GUIDE_MIN_Y = 161; // top of the shortest head in the reference portraits: every head reaches at least this high
 let showGuide = true; try { showGuide = localStorage.getItem('portraitTool.guide') !== '0'; } catch {}   // height lines: checkbox under Resize (never saved into the portrait)
-const tplOf = s => null;   // clean version: shirt templates are off (photo + background remover only)
+const tplOf = s => s && s.tid ? tpls.find(t => t.tid === s.tid) || null : null;   // templates only show on slots given one (right-click the photo)
 const placeOf = s => { const T = tplOf(s); return T ? (s.own || T.place) : null; };
 function tplDefaultPlace(T) { const sc = Math.min(OUT / T.w, OUT / T.h); return { cx: OUT / 2, cy: OUT - T.h * sc / 2, s: sc, s0: sc, rot: 0 }; }
 let tplSaveTimer = null;
@@ -2670,8 +2677,66 @@ new ResizeObserver(() => draw()).observe($('#stage'));
 
 renderSlots(); fitView(); labels(); projUI(); draw();
 loadTpls().then(addBuiltinTpls).then(() => { renderSlots(); syncUI(); draw(); openPdlg(true); status('Open the project you were working on, or start a new one.'); });
+// ---------- right-click menu on the photo: jersey template, hair over shoulders, hair brushes ----------
+{
+  const menu = $('#rmenu');
+  const targets = () => { const sel = selSlots(); return cur && sel.length > 1 && sel.includes(cur) ? sel : (cur && hasImg(cur) ? [cur] : []); };
+  const jerseys = () => { const L = tpls.slice(); const i = L.findIndex(t => t.tid === 'builtin-jersey-logo'); if (i > 0) L.unshift(L.splice(i, 1)[0]); return L; };
+  const who = T => T.length > 1 ? T.length + ' portraits' : (T[0].id || 'this portrait');
+  const close = () => menu.classList.remove('open');
+  function setJersey(tid) {
+    const T = targets(); if (!T.length) return;
+    for (const s of T) { pushHist(s, false); s.tid = tid || null; s.own = null; }
+    if (!tid) lay = 'photo';
+    saveList(); renderSlots(); syncUI(); draw();
+    const t = tid && tpls.find(x => x.tid === tid);
+    status(t ? `${t.name} added to ${who(T)}.` : `Jersey removed from ${who(T)}.`);
+  }
+  function setHair(on) {
+    const T = targets().filter(s => tplOf(s)); if (!T.length) { status('Add a jersey first: hair over shoulders goes on top of the jersey.', true); return; }
+    for (const s of T) { pushHist(s, false); s.hair = on; }
+    hairOver = on; try { localStorage.setItem('portraitTool.hair', on ? '1' : '0'); } catch (x) {}
+    markDirty(); syncUI(); draw();
+    status(on ? `Hair over shoulders on for ${who(T)}. Use Erase hair to clean up any spots.` : `Hair over shoulders off for ${who(T)}.`);
+  }
+  function brush(t) {
+    if (!tplOf(cur)) { status('Add a jersey first: the hair brushes work on top of the jersey.', true); return; }
+    setTool(t);
+    status(t === 'hairOff' ? 'Erase hair: drag over hair on the shoulders to tuck it back under the jersey. Esc to stop.' : 'Add hair: drag where hair should hang over the jersey. Esc to stop.');
+  }
+  function open(x, y) {
+    const T = targets(), has = T.length > 0, withTpl = T.filter(s => tplOf(s)), hairAll = withTpl.length > 0 && withTpl.every(s => hairOn(s));
+    const same = T.length > 0 && T.every(s => (s.tid || null) === (T[0].tid || null)), curTid = same ? (T[0].tid || null) : undefined;
+    const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const it = (label, fn, o = {}) => `<div class="it${o.off ? ' off' : ''}" data-f="${fn}"><span>${label}</span>${o.ck ? '<span class="ck">✓</span>' : ''}</div>`;
+    const J = jerseys();
+    let h = `<div class="hd">JERSEY${T.length > 1 ? ' · ' + T.length + ' SELECTED' : ''}</div>`;
+    J.forEach((t, i) => { h += it(esc(t.name), 'j' + i, { off: !has, ck: curTid === t.tid }); });
+    h += it('None', 'jnone', { off: !has, ck: curTid === null });
+    h += '<hr><div class="hd">HAIR</div>';
+    h += it('Hair over shoulders', 'hair', { off: !withTpl.length, ck: hairAll });
+    h += it('Erase hair (brush)', 'erase', { off: !tplOf(cur), ck: tool === 'hairOff' });
+    h += it('Add hair (brush)', 'add', { off: !tplOf(cur), ck: tool === 'hairOn' });
+    if (tool === 'hairOff' || tool === 'hairOn') h += it('Stop brush', 'stop');
+    menu.innerHTML = h;
+    menu.querySelectorAll('.it').forEach(el => el.onclick = () => {
+      const f = el.dataset.f; close();
+      if (f === 'jnone') setJersey(null); else if (f[0] === 'j') setJersey(J[+f.slice(1)].tid);
+      else if (f === 'hair') setHair(!hairAll); else if (f === 'erase') brush('hairOff'); else if (f === 'add') brush('hairOn'); else if (f === 'stop') setTool('move');
+    });
+    menu.classList.add('open');
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px'; menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
+  }
+  view.addEventListener('contextmenu', e => { e.preventDefault(); if (!cur) { status('Pick a slot first.', true); return; } open(e.clientX, e.clientY); });
+  addEventListener('pointerdown', e => { if (!menu.contains(e.target)) close(); }, true);
+  addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (menu.classList.contains('open')) close(); else if (tool === 'hairOff' || tool === 'hairOn') { setTool('move'); status('Brush off.'); } });
+  addEventListener('blur', close);
+}
+
 }
 
 </script>
+<div id="rmenu" role="menu"></div>
 </body>
 </html>
