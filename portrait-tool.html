@@ -2690,8 +2690,18 @@ loadTpls().then(addBuiltinTpls).then(() => { renderSlots(); syncUI(); draw(); op
   const JT = () => tpls.find(t => t.tid === 'builtin-jersey-logo') || null;
   const targets = () => { const sel = slots.filter(o => selU.has(o.uid)); return cur && sel.length > 1 && sel.includes(cur) ? sel : (cur ? [cur] : []); };
   const who = L => L.length > 1 ? L.length + ' slots' : (L[0].id || 'this slot');
-  $('#tplAdd').onclick = () => {
-    const T = JT(); if (!T) { status('The jersey template is missing. Reopen the tool.', true); return; }
+  // the jersey is built in: if it was ever removed (old Templates dialog) or never loaded, make it again from the copy inside the tool
+  async function ensureJersey() {
+    let T = JT(); if (T) return T;
+    try { const r = JSON.parse(localStorage.getItem('portraitTool.builtinRemoved') || '[]').filter(x => x !== 'builtin-jersey-logo'); localStorage.setItem('portraitTool.builtinRemoved', JSON.stringify(r)); } catch (x) {}
+    const b = BUILTIN_TPLS.find(x => x.tid === 'builtin-jersey-logo'); if (!b) return null;
+    const bin = atob(b.png), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const blob = new Blob([u], { type: 'image/png' }), bmp = await createImageBitmap(blob), c = new OffscreenCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0);
+    T = { tid: b.tid, name: b.name, onTop: true, trim: true, blob, img: c, w: bmp.width, h: bmp.height, builtin: true }; T.place = tplDefaultPlace(T); tpls.push(T); saveTpls();
+    return T;
+  }
+  $('#tplAdd').onclick = async () => {
+    const T = await ensureJersey(); if (!T) { status('The jersey template could not be loaded.', true); return; }
     const L = targets(); if (!L.length) { status('Pick a slot first.', true); return; }
     if (xf) commitXf();
     for (const s of L) if (s.tid !== T.tid) { pushHist(s, false); s.tid = T.tid; s.own = null; }
