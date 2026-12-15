@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "files": [
+    {
+      "path": "portrait-tool.html",
+      "sha256": "8e4e0950fcd369bc7f8959af0751690669b9ce70a55422c8a4c93acc8af7655e"
+    },
+    {
+      "path": "Portrait Tool.exe",
+      "sha256": "69d29cbb2517946663a06299f3fc628fdd024dbd0f8f2c2dd38ef8512621f510"
+    },
+    {
+      "path": "Microsoft.Web.WebView2.Core.dll",
+      "sha256": "43319abb99f77a74cc7e05c987e8e3dc9029bfd95bb2bbb9eef61c4976998313"
+    },
+    {
+      "path": "Microsoft.Web.WebView2.WinForms.dll",
+      "sha256": "ad7fa76950f997368c17e8cc83cbaa2e75f8f9b4e66ad793ced7db82cb66caec"
+    },
+    {
+      "path": "WebView2Loader.dll",
+      "sha256": "37996d81f0f3a13e93549f74f722fce25d70b00e93e4a470c34b75d7231bfd1d"
+    },
+    {
+      "path": "PortraitTool.ico",
+      "sha256": "bcc7783410a9de76aabb57835a3194baf7508703d467b120b62f6de368414ade"
+    },
+    {
+      "path": "README.txt",
+      "sha256": "61b389356900162af448db0e0c83961f0d2f02d5c3ddc0c8314d9aac86511ead"
+    }
+  ]
+}
