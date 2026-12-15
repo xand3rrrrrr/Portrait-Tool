@@ -1183,15 +1183,43 @@ function hairLayer(s) {
   const c = new OffscreenCanvas(OUT, OUT), x = c.getContext('2d'); drawPortrait(x, s);
   const im = x.getImageData(0, 0, OUT, OUT), d = im.data, N = OUT * OUT, top = m.top;
   const neckL = m.holeX - m.holeW * 0.3, neckR = m.holeX + m.holeW * 0.3;   // the neck: never hair
-  const dark = new Uint8Array(N), hmod = hairModel(s), reach = 60 + hairReach * 2.4;
+  const dark = new Uint8Array(N), loose = new Uint8Array(N), reach = 60 + hairReach * 2.4;
+  // learn THIS player's hair colour from the hair beside his neck (just above the jersey, away from the neck), and the colour of
+  // his own jersey from just below it; then each pixel is hair if it is clearly closer to the hair than to his jersey
+  const near2 = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
+  const hs = [], js = [], bandL = m.holeX - m.holeW * 0.45, bandR = m.holeX + m.holeW * 0.45;
+  for (let px = 0; px < OUT; px++) { const tp = top[px]; if (tp < 0 || (px > bandL && px < bandR)) continue;
+    for (let py = Math.max(0, tp - 70); py < tp - 3; py++) { const i = py * OUT + px; if (d[i * 4 + 3] > 220) hs.push(i); }
+    for (let py = tp + 6; py < Math.min(OUT, tp + 90); py += 2) { const i = py * OUT + px; if (d[i * 4 + 3] > 220) js.push(i); } }
+  const med = a => { if (!a.length) return null; const r = [], g = [], b = []; for (const i of a) { r.push(d[i * 4]); g.push(d[i * 4 + 1]); b.push(d[i * 4 + 2]); } const q = x => (x.sort((u, v) => u - v), x[x.length >> 1]); return [q(r), q(g), q(b)]; };
+  const skin = skinModel(s);
+  let hc = med(skin ? hs.filter(i => near2([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], skin) > 40) : hs);
+  let hsd = 30;
+  if (hc) { let sum = 0, n = 0; for (const i of hs) { const e = near2([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], hc); if (e < 90) { sum += e * e; n++; } } hsd = Math.max(18, Math.min(45, Math.sqrt(sum / Math.max(1, n)))); }
+  // his jersey: the most common colour below the line that is not hair
+  let jc = null; if (hc) { const bins = new Map(); for (const i of js) { const c = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]; if (near2(c, hc) < hsd * 2.2) continue; const k = (c[0] >> 5) * 64 + (c[1] >> 5) * 8 + (c[2] >> 5), e = bins.get(k) || [0, 0, 0, 0]; e[0] += c[0]; e[1] += c[1]; e[2] += c[2]; e[3]++; bins.set(k, e); }
+    let best = null; for (const e of bins.values()) if (!best || e[3] > best[3]) best = e; if (best && best[3] > 15) jc = [best[0] / best[3], best[1] / best[3], best[2] / best[3]]; }
+  const hmod = hairModel(s);
+  // only trust it if it matches the hair on top of his head (so a short-haired player's own shoulders are never taken for hair)
+  // ...and it carries on up beside his face (long hair does; a short-haired player has nothing there but background)
+  let up = 0, upN = 0; if (hc) for (let px = 0; px < OUT; px++) { const tp = top[px]; if (tp < 0 || Math.abs(px - m.holeX) < m.holeW * 0.75) continue; for (let py = Math.max(0, tp - 140); py < tp - 70; py += 2) { upN++; const i = py * OUT + px; if (d[i * 4 + 3] > 200 && near2([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], hc) < hsd * 2.4) up++; } }
+  const longHair = hc && hs.length > 60 && up > 60 && (!skin || near2(hc, skin) > 40);
   for (let i = 0; i < N; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, g, b); if (d[i * 4 + 3] <= 110) continue;
-    const sat0 = mx - Math.min(r, g, b); if ((sat0 > 22 && b > Math.max(r, g) + 10) || (sat0 > 30 && g > r + 25) || (b > g + 10 && b >= r - 30)) continue;   // incl. dark navy / purple-ish trim (hair is neutral or warm)   // navy / blue / green jersey trim is not hair
-    if (mx < 72 && (mx < 40 || r - b < 0.45 * r)) { dark[i] = 1; continue; }
-    if (mx < 115 && mx - Math.min(r, g, b) < 45) { dark[i] = 2; continue; }   // grey highlights on dark hair (only kept when joined to dark hair)
-    if (hmod) { const dh = Math.hypot(r - hmod.mh[0], g - hmod.mh[1], b - hmod.mh[2]), df = Math.hypot(r - hmod.mf[0], g - hmod.mf[1], b - hmod.mf[2]); if (dh < 2.2 * hmod.sd && dh < df * 0.8) dark[i] = 1; } }
+    if (longHair) {
+      const c = [r, g, b], dh = near2(c, hc), dj = jc ? near2(c, jc) : 1e9, ds = skin ? near2(c, skin) : 1e9;
+      if (dh < hsd * 2.6 && dh < dj * 0.75 && dh < ds * 0.9) dark[i] = 1;
+      if (dh < hsd * 3.4 && dh < dj * 0.95) loose[i] = 1;
+      if (mx < 60 && (!jc || dj > 60)) dark[i] = loose[i] = 1;   // near-black strands / shadow in the hair
+      continue;
+    }
+    // no hair beside the neck to learn from: the old rules (dark hair)
+    const sat0 = mx - Math.min(r, g, b); if ((sat0 > 22 && b > Math.max(r, g) + 10) || (sat0 > 30 && g > r + 25) || (b > g + 10 && b >= r - 30)) continue;
+    if (mx < 72 && (mx < 40 || r - b < 0.45 * r)) { dark[i] = loose[i] = 1; continue; }
+    if (mx < 115 && mx - Math.min(r, g, b) < 45) { dark[i] = 2; continue; }
+    if (hmod) { const dh = Math.hypot(r - hmod.mh[0], g - hmod.mh[1], b - hmod.mh[2]), df = Math.hypot(r - hmod.mf[0], g - hmod.mf[1], b - hmod.mf[2]); if (dh < 2.2 * hmod.sd && dh < df * 0.8) dark[i] = loose[i] = 1; } }
   if (!hairOver) dark.fill(0);
   const hair = new Uint8Array(N), st = [];
-  for (let px = 0; px < OUT; px++) { const t = top[px]; if (t < 0 || (px > neckL && px < neckR)) continue; for (let py = Math.max(0, t - 40); py < t; py++) { const i = py * OUT + px; if (dark[i]) { hair[i] = 1; st.push(i); } } }
+  for (let px = 0; px < OUT; px++) { const t = top[px]; if (t < 0 || (px > neckL && px < neckR)) continue; for (let py = Math.max(0, t - 40); py < t + 2; py++) { const i = py * OUT + px; if (dark[i]) { hair[i] = 1; st.push(i); } } }
   while (st.length) {
     const i = st.pop(), px = i % OUT, py = (i / OUT) | 0;
     for (const [nx, ny] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]]) {
@@ -1208,7 +1236,7 @@ function hairLayer(s) {
   for (let py = 0; py < OUT; py++) for (let px = 0; px < OUT; px++) { const i = py * OUT + px; if (!grow[i]) continue; let all = 1;
     for (let dy = -R; dy <= R && all; dy++) { const y2 = py + dy; if (y2 < 0 || y2 >= OUT) continue; for (let dx = -R; dx <= R; dx++) { const x2 = px + dx; if (x2 >= 0 && x2 < OUT && !grow[y2 * OUT + x2] && d[(y2 * OUT + x2) * 4 + 3] > 110) { all = 0; break; } } }
     shut[i] = all; }
-  for (let i = 0; i < N; i++) if (shut[i] && !(i % OUT > neckL && i % OUT < neckR)) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; const L = 0.3 * r + 0.59 * g + 0.11 * b; if ((Math.max(r, g, b) - Math.min(r, g, b) < 60 && L < 120) || Math.max(r, g, b) < 72) hair[i] = 1; }   // not bits of a jersey (coloured or white)
+  for (let i = 0; i < N; i++) if (shut[i] && !(i % OUT > neckL && i % OUT < neckR)) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; const L = 0.3 * r + 0.59 * g + 0.11 * b; if (loose[i] || (Math.max(r, g, b) - Math.min(r, g, b) < 60 && L < 120) || Math.max(r, g, b) < 72) hair[i] = 1; }   // not bits of a jersey (coloured or white)
   if (s.hp) {   // painted by hand: 1 = hair over the shirt, 2 = shirt over the hair
     const f = s.fit, c = Math.cos(f.rot), n = Math.sin(f.rot);
     for (let py = 0; py < OUT; py++) for (let px = 0; px < OUT; px++) { const i = py * OUT + px; if (d[i * 4 + 3] === 0) continue;
@@ -1241,6 +1269,29 @@ function hairLayer(s) {
     if (ea[i] >= 0) { const a = ea[i]; d[i * 4] = ec[i * 3] * 0.85 + src[i * 4] * 0.15 * a; d[i * 4 + 1] = ec[i * 3 + 1] * 0.85 + src[i * 4 + 1] * 0.15 * a; d[i * 4 + 2] = ec[i * 3 + 2] * 0.85 + src[i * 4 + 2] * 0.15 * a; d[i * 4 + 3] = Math.round(src[i * 4 + 3] * a); }
     any = true;
   }
+  // take his own jersey's colour out of the hair edges (no red / white fringe): each pixel is part hair, part jersey;
+  // keep only the hair part, see-through by how much of it was jersey
+  if (longHair && jc && near2(hc, jc) > 50) { const e = [hc[0] - jc[0], hc[1] - jc[1], hc[2] - jc[2]], L2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
+    const av = new Float32Array(N).fill(-1);
+    for (let i = 0; i < N; i++) { if (!(d[i * 4 + 3] > 0)) continue; const c0 = src[i * 4], c1 = src[i * 4 + 1], c2 = src[i * 4 + 2];
+      let a = ((c0 - jc[0]) * e[0] + (c1 - jc[1]) * e[1] + (c2 - jc[2]) * e[2]) / L2; av[i] = Math.max(0, Math.min(1, a)); }
+    const hrg = hc[0] - hc[1], hgb = hc[1] - hc[2], pure = i => av[i] >= 0.97 && near2([src[i * 4], src[i * 4 + 1], src[i * 4 + 2]], hc) < hsd * 1.3 && Math.abs(src[i * 4] - src[i * 4 + 1] - hrg) < 16 && Math.abs(src[i * 4 + 1] - src[i * 4 + 2] - hgb) < 16;
+    for (let i = 0; i < N; i++) { const a = av[i]; if (a < 0 || pure(i)) continue;
+      if (a < 0.1) { d[i * 4 + 3] = 0; continue; }
+      // colour: the clean hair right next to it (so the tips keep his real shade), else his overall hair colour
+      const px = i % OUT, py = (i / OUT) | 0; let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const x2 = px + dx, y2 = py + dy; if (x2 < 0 || y2 < 0 || x2 >= OUT || y2 >= OUT) continue; const q = y2 * OUT + x2; if (av[q] >= 0 && pure(q)) { r += src[q * 4]; g += src[q * 4 + 1]; b += src[q * 4 + 2]; n++; } }
+      const hcol = n >= 4 ? [r / n, g / n, b / n] : hc;
+      // keep its light and dark (strand detail), but in the hair's colour
+      const Ls = 0.3 * src[i * 4] + 0.59 * src[i * 4 + 1] + 0.11 * src[i * 4 + 2], Lexp = (0.3 * jc[0] + 0.59 * jc[1] + 0.11 * jc[2]) * (1 - a) + (0.3 * hcol[0] + 0.59 * hcol[1] + 0.11 * hcol[2]) * a, sh = Math.max(0.75, Math.min(1.25, Ls / Math.max(1, Lexp)));
+      d[i * 4] = Math.min(255, hcol[0] * sh); d[i * 4 + 1] = Math.min(255, hcol[1] * sh); d[i * 4 + 2] = Math.min(255, hcol[2] * sh);
+      d[i * 4 + 3] = Math.round(src[i * 4 + 3] * Math.min(1, a * 1.1)); } }
+  { const A = new Float32Array(N), B = new Float32Array(N); for (let i = 0; i < N; i++) A[i] = d[i * 4 + 3];
+    for (let py = 0; py < OUT; py++) for (let px = 0; px < OUT; px++) { const i = py * OUT + px; B[i] = (A[i] * 2 + (px > 0 ? A[i - 1] : A[i]) + (px < OUT - 1 ? A[i + 1] : A[i])) / 4; }
+    for (let py = 0; py < OUT; py++) for (let px = 0; px < OUT; px++) { const i = py * OUT + px, v = (B[i] * 2 + (py > 0 ? B[i - OUT] : B[i]) + (py < OUT - 1 ? B[i + OUT] : B[i])) / 4;
+      if (v > 0 && !(d[i * 4 + 3] > 0)) { // pixel only reached by the blur: give it the colour of the hair next to it
+        let r = 0, g = 0, b = 0, n = 0; for (const q of [i - 1, i + 1, i - OUT, i + OUT]) if (q >= 0 && q < N && d[q * 4 + 3] > 0) { r += d[q * 4]; g += d[q * 4 + 1]; b += d[q * 4 + 2]; n++; } if (n) { d[i * 4] = r / n; d[i * 4 + 1] = g / n; d[i * 4 + 2] = b / n; } }
+      d[i * 4 + 3] = Math.min(d[i * 4 + 3] > 0 ? d[i * 4 + 3] : 255, Math.round(v)); } }
   x.putImageData(im, 0, 0); s._hair = { key, c: any ? c : null }; return s._hair.c;
 }
 

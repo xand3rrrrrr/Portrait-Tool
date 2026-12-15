@@ -1,9 +1,9 @@
 {
-  "version": "1.5",
+  "version": "1.6",
   "files": [
     {
       "path": "portrait-tool.html",
-      "sha256": "a8b30178c52f6a52e96288be2272831e3a8744e29a30d9f4e1c842f5e416bd8f"
+      "sha256": "3de989c786acbac198f8761d2826d67c420c0636ec9394df1a2696c6fd6c554c"
     },
     {
       "path": "Portrait Tool.exe",
