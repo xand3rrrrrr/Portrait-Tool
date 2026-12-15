@@ -146,11 +146,12 @@ kbd{background:#2b3036;border:1px solid #3a4048;border-radius:4px;padding:0 4px;
   <h2>Template</h2>
   <div class="row"><button id="tplAdd" class="primary">Add template</button><button id="tplDel">Remove template</button></div>
   <div id="layers"></div>
-  <p class="hint" style="margin:-2px 0 7px">Click <b>Template</b> or <b>Photo</b>, then use Move or Ctrl+T. Moving the template only changes this slot.</p>
-  <div class="row"><button id="tplPos">Reset template position</button></div>
+  <p class="hint" style="margin:-2px 0 7px">The jersey can't be moved, only resized: use <b>Jersey size</b> (or click <b>Template</b> and Ctrl+T). Only changes this slot.</p>
+  <label for="tplSize" title="Makes the jersey bigger or smaller (this slot only). It stays centred at the bottom.">Jersey size <span id="tplSizeV">100%</span></label><div class="row"><input id="tplSize" type="range" min="70" max="140" step="1" value="100" style="flex:1"><button id="tplPos" title="Back to the normal size">Reset</button></div>
   <label for="collarW" title="Makes the jersey's V-neck opening wider or narrower to fit his neck (this portrait only). The rest of the template stays where it is.">Collar width <span id="collarWV">0%</span></label><div class="row"><input id="collarW" type="range" min="-60" max="60" step="1" value="0" style="flex:1"><button id="collarWReset" title="Back to the template's own collar">Reset</button></div>
   <label class="chk2" title="Hair that hangs past the collar goes on top of the jersey (this portrait only)"><input type="checkbox" id="hairChk"> Hair over shoulders</label>
   <div class="row"><button id="tHairOff" title="Drag over hair on the shoulders to tuck it back under the jersey">Erase hair</button><button id="tHairOn" title="Drag where hair should hang over the jersey">Add hair</button></div>
+  <label for="bsize">Brush size <span id="bsizeV"></span> <span style="opacity:.7">([ and ] keys)</span></label><input id="bsize" type="range" min="2" max="80" value="18">
   <label class="chk2" title="Fills the see-through gap inside the collar behind the neck with the jersey's inside colour"><input type="checkbox" id="backChk" checked> Fill the gap behind the neck</label>
 
   <h2>Background</h2>
@@ -221,7 +222,7 @@ kbd{background:#2b3036;border:1px solid #3a4048;border-radius:4px;padding:0 4px;
   <h2>Tool</h2>
   
   
-  <label for="bsize">Brush size <span id="bsizeV"></span></label><input id="bsize" type="range" min="2" max="80" value="18">
+  
   <label for="bsoft">Brush softness <span id="bsoftV"></span></label><input id="bsoft" type="range" min="0" max="100" value="50">
   <div id="tScopeBox" hidden><label>Erasing the template changes</label><div class="seg"><button id="tsOne" class="on">This portrait only</button><button id="tsAll">All portraits with it</button></div><p class="hint" style="margin-top:-3px">Select the <b>Template</b> layer above, then use Erase / Restore.</p></div>
   
@@ -1434,6 +1435,8 @@ function renderOutRaw(s, N) {
 const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
 let xf = null;
 function startXf() { ensureOwn(); const o = obj(cur); if (!o) { status(lay === 'tpl' ? 'This slot has no template.' : 'Add an image to this slot first.', true); return; } if (xf) return; xf = { orig: copyFit(o.fit), snap: { fit: copyFit(cur.fit), mask: null, tpl: tplSnap(cur) } }; $('#xfbar').style.display = 'flex'; setToolBtns(); draw(); }
+// the jersey can only be resized: it always sits centred with its bottom on the bottom of the frame, never rotated
+function tplLock(f, T) { if (!f || !T) return; f.rot = 0; f.cx = OUT / 2; f.cy = OUT - T.h * f.s / 2; }
 function commitXf() { if (!xf) return; const s = cur, o = s && obj(s); if (o && JSON.stringify(o.fit) !== JSON.stringify(xf.orig)) { s.hist.push(xf.snap); s.fut = []; touched(o); } xf = null; $('#xfbar').style.display = 'none'; setToolBtns(); syncUI(); draw(); }
 function cancelXf() { if (!xf) return; const o = cur && obj(cur); if (o) { Object.assign(o.fit, xf.orig); touched(o); } xf = null; $('#xfbar').style.display = 'none'; setToolBtns(); syncUI(); draw(); }
 function xfHit(p) {
@@ -1483,6 +1486,7 @@ view.addEventListener('pointermove', e => {
   }
   const ob = cur && obj(cur), f = ob && ob.fit, s = ob || cur;
   if (drag.pan) { const c = canvasPt(e); vw.px = drag.px + c.x - drag.c.x; vw.py = drag.py + c.y - drag.c.y; }
+  else if ((drag.move || drag.xmove || drag.xrot) && ob && ob.kind === 'tpl') { /* the jersey can't be moved or turned, only resized */ }
   else if (drag.move || drag.xmove) { f.cx = drag.cx + p.x - drag.p.x; f.cy = drag.cy + p.y - drag.p.y; }
   else if (drag.xrot) { let r = drag.r0 + Math.atan2(p.y - f.cy, p.x - f.cx) - drag.a0; if (e.shiftKey) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12); f.rot = r; }
   else if (drag.xscale) {
@@ -1492,6 +1496,7 @@ view.addEventListener('pointermove', e => {
     ns = Math.max(ns, 8 / Math.max(s.w, s.h)); f.s = ns;
     if (fromCenter) { f.cx = A.x; f.cy = A.y; }
     else { const ox = hx * s.w * ns / 2, oy = hy * s.h * ns / 2; f.cx = A.x + ox * c - oy * n; f.cy = A.y + ox * n + oy * c; }
+    if (ob && ob.kind === 'tpl') tplLock(f, ob.T);
   }
   else if (drag.paint) { if (drag.tpl) paintTpl(drag.last, p); else if (drag.hair) paintHair(drag.last, p); else paint(drag.last, p); drag.last = p; }
   if (drag.move || drag.xmove || drag.xscale) { if (ob && ob.kind === 'tpl') ob.T._m = null; syncUI(); }
@@ -2664,6 +2669,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && xf) { e.preventDefault(); commitXf(); return; }
   if (e.key === 'Escape' && xf) { e.preventDefault(); cancelXf(); return; }
   if (k === ' ' && !spaceDown) { spaceDown = true; view.style.cursor = 'grab'; e.preventDefault(); return; }
+  if (e.key.startsWith('Arrow') && lay === 'tpl' && tplOf(cur)) { e.preventDefault(); status('The jersey can only be resized (Jersey size slider or Ctrl+T).'); return; }
   if (e.key.startsWith('Arrow') && obj(cur) && (tool === 'move' || xf)) {
     e.preventDefault(); ensureOwn(); const d = e.shiftKey ? 10 : 1, o = obj(cur); if (!xf && !e.repeat) pushHist(cur, false);
     if (e.key === 'ArrowLeft') o.fit.cx -= d; if (e.key === 'ArrowRight') o.fit.cx += d; if (e.key === 'ArrowUp') o.fit.cy -= d; if (e.key === 'ArrowDown') o.fit.cy += d;
@@ -2717,7 +2723,14 @@ loadTpls().then(addBuiltinTpls).then(() => { renderSlots(); syncUI(); draw(); op
     const L = targets().filter(s => tplOf(s) && s.own); if (!L.length) return;
     if (xf) commitXf();
     for (const s of L) { pushHist(s, false); s.own = null; const T = tplOf(s); if (T) T._m = null; }
-    saveList(); renderSlots(); syncUI(); draw(); status(`Template position reset for ${who(L)}.`);
+    saveList(); renderSlots(); syncUI(); draw(); status(`Jersey size reset for ${who(L)}.`);
+  };
+  const pct = s => { const T = tplOf(s); if (!T) return 100; const f = s.own || T.place; return Math.round(f.s / T.place.s * 100); };
+  $('#tplSize').addEventListener('pointerdown', () => { if (tplOf(cur)) pushHist(cur, false); });
+  $('#tplSize').oninput = e => {
+    const T = tplOf(cur); if (!T) return; if (xf) commitXf();
+    const ns = T.place.s * (+e.target.value / 100); cur.own = { ...(cur.own || T.place), s: ns }; tplLock(cur.own, T); T._m = null;
+    $('#tplSizeV').textContent = e.target.value + '%'; collarChanged(cur); saveList(); draw();
   };
   $('#backChk').checked = backFill;
   $('#backChk').onchange = e => { backFill = e.target.checked; try { localStorage.setItem('portraitTool.backFill', backFill ? '1' : '0'); } catch (x) {} for (const s of slots) { s._ds = null; } markDirty(); draw(); };
@@ -2725,6 +2738,7 @@ loadTpls().then(addBuiltinTpls).then(() => { renderSlots(); syncUI(); draw(); op
     const L = targets(), n = L.length, any = L.some(s => s.tid);
     $('#tplAdd').textContent = n > 1 ? `Add template (${n} selected)` : 'Add template'; $('#tplAdd').disabled = !n;
     $('#tplDel').disabled = !any; $('#tplPos').disabled = !L.some(s => tplOf(s) && s.own);
+    { const v = pct(cur); $('#tplSize').value = v; $('#tplSizeV').textContent = v + '%'; $('#tplSize').disabled = !tplOf(cur); }
     $('#hairChk').disabled = $('#tHairOff').disabled = $('#tHairOn').disabled = !tplOf(cur);
   };
 }
